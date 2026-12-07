@@ -731,6 +731,32 @@ async function deleteUidData(uid, email, warnings) {
     } catch (e) {
         warnings.push(e);
     }
+    // Крупная версия аватара хранится отдельно и должна удаляться вместе с аккаунтом.
+    try {
+        await db.collection('AvatarLarge').doc(uid).delete();
+    } catch (e) {
+        warnings.push(e);
+    }
+    // Снимаем поле uid из общего индекса версий аватаров, не удаляя сам документ.
+    try {
+        await db.collection(FIRESTORE.allUsers).doc('AvatarVersions').update(
+            new firebase.firestore.FieldPath(uid),
+            firebase.firestore.FieldValue.delete()
+        );
+    } catch (e) {
+        if (!e || e.code !== 'not-found') warnings.push(e);
+    }
+    // Passkeys привязаны к аккаунту: удаляем все ключи, принадлежащие uid.
+    try {
+        const passkeySnap = await db.collection('passkeys').where('uid', '==', uid).get();
+        if (!passkeySnap.empty) {
+            const batch = db.batch();
+            passkeySnap.docs.forEach(doc => batch.delete(doc.ref));
+            await batch.commit();
+        }
+    } catch (e) {
+        warnings.push(e);
+    }
 }
 
 async function deleteCollectionDocs(collectionRef) {
